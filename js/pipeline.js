@@ -380,7 +380,7 @@
       let [abw, abh] = (o.astcBlock && o.astcBlock !== 'auto' ? o.astcBlock : (img.astc ? img.bw + 'x' + img.bh : '6x6')).split('x').map(Number);
       const bytes = FNF.encodeASTC(atlas, W, H, { bw: abw, bh: abh, quality: o.astcQuality || 'normal' });
       enc = { bytes, kind: 'ASTC ' + abw + '×' + abh };
-    } else enc = await FNF.encodePNG(atlas, W, H, { mode: o.pngMode, colors: o.colors, dither: o.dither });
+    } else enc = await FNF.encodePNG(atlas, W, H, { mode: o.pngMode, colors: o.colors, dither: o.dither, best: true });
     const outBase = input.name + (o.suffix || '');
     const pngName = outBase + (wantAstc ? '.astc' : '.png'), xmlName = outBase + '.xml';
     const outFrames = entries.map((e) => ({

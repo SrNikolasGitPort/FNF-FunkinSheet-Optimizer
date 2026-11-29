@@ -22,9 +22,11 @@
     return new Uint8Array(await new Response(s).arrayBuffer());
   }
   const inflate = (b) => pipe(b, new DecompressionStream('deflate'));
-  const deflate = (b) => pipe(b, new CompressionStream('deflate'));
+  const deflate = (b) => pipe(b, new CompressionStream('deflate')); // rápida (nativa): usada nas tentativas
+  // libdeflate (nível 12) quando disponível: arquivo menor, mesmo conteúdo; senão, a compressão nativa. Usada só no resultado final.
+  const deflateStrong = async (b) => (FNF.deflateBest && (await FNF.deflateBest(b, false))) || deflate(b);
   const inflateRaw = (b) => pipe(b, new DecompressionStream('deflate-raw'));
-  const deflateRaw = (b) => pipe(b, new CompressionStream('deflate-raw'));
+  const deflateRaw = async (b) => (FNF.deflateBest && (await FNF.deflateBest(b, true))) || pipe(b, new CompressionStream('deflate-raw'));
 
   let CRC_TABLE = null;
   function crc32(bytes, start, end) {
@@ -449,12 +451,34 @@
       filtered = filterRows(rgba, w * 4, h, 4);
       kind = FNF.t('png.kind.rgba');
     }
-    parts.push(chunk('IDAT', await deflate(filtered)), chunk('IEND', new Uint8Array(0)));
+    parts.push(chunk('IDAT', await (o.best ? deflateStrong : deflate)(filtered)), chunk('IEND', new Uint8Array(0)));
     return { bytes: concat(parts), kind };
   }
 
+  /** Recomprime o IDAT de um PNG com o compressor forte (conteúdo idêntico). Devolve os mesmos bytes se não ficar menor. */
+  async function recompressPNG(bytes) {
+    try {
+      if (!FNF.deflateBest) return bytes;
+      const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      let p = 8; const pre = [], post = [], idat = []; let seen = false;
+      while (p + 12 <= bytes.length) {
+        const len = dv.getUint32(p), type = String.fromCharCode(bytes[p + 4], bytes[p + 5], bytes[p + 6], bytes[p + 7]), end = p + 12 + len;
+        if (end > bytes.length) return bytes;
+        if (type === 'IDAT') { idat.push(bytes.subarray(p + 8, p + 8 + len)); seen = true; }
+        else (seen ? post : pre).push(bytes.subarray(p, end));
+        p = end;
+      }
+      if (!idat.length) return bytes;
+      const raw = await inflate(concat(idat));
+      const z = await FNF.deflateBest(raw, false);
+      const old = idat.reduce((n, c) => n + c.length, 0);
+      if (!z || z.length >= old) return bytes;
+      return concat([new Uint8Array(PNG_SIG)].concat(pre, [chunk('IDAT', z)], post));
+    } catch (e) { return bytes; }
+  }
+
   Object.assign(FNF, {
-    concat, inflate, inflateRaw, deflate, deflateRaw, crc32, decodePNG, encodePNG, quantize, exactPalette,
+    recompressPNG, concat, inflate, inflateRaw, deflate, deflateRaw, crc32, decodePNG, encodePNG, quantize, exactPalette,
     textEncode: (s) => te.encode(s),
     textDecode: (b) => tdKeepBOM.decode(b),
   });

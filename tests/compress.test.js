@@ -8,7 +8,7 @@ require('../js/demo.js');
   const lossless = await FNF.compressImage(input, { quality: 'lossless' });
   const dl = await FNF.decodePNG(lossless.bytes);
   const keep = (x) => { const o = new Uint8Array(x); for (let i = 0; i < o.length; i += 4) if (!o[i + 3]) o[i] = o[i + 1] = o[i + 2] = 0; return o; };
-  assert.deepStrictEqual(Array.from(dl.data), Array.from(keep(dec.data)), 'lossless deve manter todos os pixels visíveis');
+  assert.ok(Buffer.compare(Buffer.from(keep(dl.data)), Buffer.from(keep(dec.data))) === 0, 'lossless deve manter todos os pixels visíveis'); // (cor de pixel invisível pode variar se o original foi mantido)
   const bal = await FNF.compressImage(input, { quality: 'balanced' });
   const small = await FNF.compressImage(input, { quality: 'small' });
   assert.ok(bal.bytes.length <= lossless.bytes.length && small.bytes.length <= bal.bytes.length);

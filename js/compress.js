@@ -77,7 +77,7 @@
     const warnings = [];
     const fmt = o.format === 'astc' || o.format === 'png' ? o.format : img.kind;
     let r;
-    if (fmt === 'png') r = await pngSmart(img, o.quality, onStep);
+    if (fmt === 'png') { r = await pngSmart(img, o.quality, onStep); r.bytes = await FNF.recompressPNG(r.bytes); }
     else r = await astcSmart(img, o.quality === 'lossless' ? 'high' : o.quality, o.astcBlock, onStep);
     const ext = fmt;
     const base = input.name.replace(/\.[^.]+$/, '');

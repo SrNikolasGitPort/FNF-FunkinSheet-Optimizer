@@ -33,7 +33,7 @@ A separate tab for any PNG / ASTC (other formats are not supported): choose **Lo
 
 - Offsets are computed from the *dominant* frame size, which is what the engine uses as the scaling origin in practice. Always eyeball the Animations tab for characters with very unusual frames.
 - There is no artificial size limit (the atlas can grow up to 32768 px per side); there is no multi-page output.
-- PNG uses the browser's native deflate (`CompressionStream`), which is not as strong as zopfli.
+- PNG (and the ZIP text files) are compressed with **libdeflate** (compiled to WebAssembly, level 12 on the final file), which is lossless and typically 7–10% smaller than the browser's native deflate. If WebAssembly is unavailable, it falls back to the native deflate. It is not as strong as zopfli, but much faster.
 - When cropping, the XML usually **grows** (adds `frameX/frameY`); the image savings far outweigh it.
 
 ## Run / host
