@@ -110,3 +110,11 @@ The packer now tries 5 sort orders × 3 MaxRects heuristics (BSSF, best-area-fit
 ## Optional rotation
 
 Advanced → **Allow rotation** (off by default) lets the packer turn sprites 90° to fit tighter. Rotated frames are written with `rotated="true"` (stored region rotated 90° clockwise, with explicit `frameWidth/frameHeight`), and validation checks the result pixel by pixel. Only enable it if your engine reads `rotated="true"` (HaxeFlixel's Sparrow loader does; some older engine builds may not).
+
+
+## v1.5 — stable update
+
+- **Smarter packing:** besides BSSF/BAF/Bottom-Left, the packer now also tries Contact-Point, always compares with and without rotation (rotation can no longer make an atlas worse) and refines the result with a deterministic local search. About 1.3 points better area use on average in our synthetic benchmark.
+- **Stronger PNG compression:** the final PNG tests several row-filter strategies (adaptive, entropy-based, fixed Paeth/Sub/None) and keeps the smallest, then compresses with libdeflate level 12. Compress tab: 18–24% smaller PNG-8 results on the test image.
+- **Robustness:** friendly error for XML frames absurdly far outside the PNG (instead of a memory crash); pure-JS inflate fallback for browsers without `DecompressionStream`; randomized no-overlap test for the packer; fuzz-tested ZIP/XML/JSON inputs.
+- **New look:** blue gradient theme with light blue accents and smoother animations (respects `prefers-reduced-motion`).

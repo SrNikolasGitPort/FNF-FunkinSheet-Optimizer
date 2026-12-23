@@ -506,7 +506,7 @@
     }
     if (V.hover) {
       const r = V.hover;
-      ctx.fillStyle = 'rgba(255,79,163,.28)'; ctx.strokeStyle = '#ff4fa3'; ctx.lineWidth = 2;
+      ctx.fillStyle = 'rgba(76,201,255,.28)'; ctx.strokeStyle = '#4cc9ff'; ctx.lineWidth = 2;
       ctx.fillRect(V.ox + r.x * V.s, V.oy + r.y * V.s, r.w * V.s, r.h * V.s);
       ctx.strokeRect(V.ox + r.x * V.s, V.oy + r.y * V.s, r.w * V.s, r.h * V.s);
     }

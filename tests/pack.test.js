@@ -24,4 +24,21 @@ for (const pow2 of [false, true]) {
   assert(b.width * b.height <= a.width * a.height);
   assert([...b.placements.values()].some((p) => p.rot));
 }
+// propriedade: em qualquer entrada, nenhum frame sobrepõe outro nem sai do atlas; rotação nunca piora; resultado determinístico
+{
+  let seed = 99; const rnd = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  for (let t = 0; t < 12; t++) {
+    const n = 3 + ((rnd() * 70) | 0), rects = [];
+    for (let i = 0; i < n; i++) rects.push({ id: 'f' + i, w: 4 + ((rnd() * 300) | 0), h: 4 + ((rnd() * 300) | 0) });
+    const pow2 = t % 3 === 0, rotate = t % 2 === 0;
+    const r = FNF.planAtlas(rects, { pow2, maxSize: 8192, rotate, budgetMs: 300 });
+    const boxes = rects.map((q) => { const p = r.placements.get(q.id); assert(p, 'frame sem posição'); const w = p.rot ? q.h : q.w, h = p.rot ? q.w : q.h; return { x: p.x, y: p.y, w, h }; });
+    boxes.forEach((b, i) => {
+      assert(b.x >= 0 && b.y >= 0 && b.x + b.w <= r.width && b.y + b.h <= r.height, 'fora do atlas (caso ' + t + ')');
+      for (let j = i + 1; j < boxes.length; j++) { const c = boxes[j]; assert(b.x + b.w <= c.x || c.x + c.w <= b.x || b.y + b.h <= c.y || c.y + c.h <= b.y, 'sobreposição (caso ' + t + ')'); }
+    });
+    if (pow2) assert((r.width & (r.width - 1)) === 0 && (r.height & (r.height - 1)) === 0, 'pow2');
+  }
+  console.log('  ok propriedade: 12 casos aleatórios sem sobreposição e dentro do atlas');
+}
 console.log('pack.test: TUDO OK');

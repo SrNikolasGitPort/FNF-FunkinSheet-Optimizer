@@ -19,10 +19,10 @@
     })().catch(() => null);
     return inst;
   }
-  async function deflateBest(bytes, raw) {
+  async function deflateBest(bytes, raw, lvl) {
     const x = await getInst(); if (!x || !bytes.length) return null;
     try {
-      const n = bytes.length, level = n <= 6 * 1024 * 1024 ? 12 : n <= 24 * 1024 * 1024 ? 9 : 6;
+      const n = bytes.length, level = lvl || (n <= 6 * 1024 * 1024 ? 12 : n <= 24 * 1024 * 1024 ? 9 : 6);
       const fmt = raw ? 1 : 0, cap = x.df_bound(fmt, n);
       const pin = x.malloc(n), pout = x.malloc(cap);
       if (!pin || !pout) { if (pin) x.free(pin); if (pout) x.free(pout); return null; }

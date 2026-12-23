@@ -21,12 +21,14 @@
     const s = new Blob([bytes]).stream().pipeThrough(stream);
     return new Uint8Array(await new Response(s).arrayBuffer());
   }
-  const inflate = (b) => pipe(b, new DecompressionStream('deflate'));
-  const deflate = (b) => pipe(b, new CompressionStream('deflate')); // rápida (nativa): usada nas tentativas
+  const HAS_DS = typeof DecompressionStream !== 'undefined', HAS_CS = typeof CompressionStream !== 'undefined';
+  // reserva em JS puro quando o navegador (ex.: Safari antigo) não tem DecompressionStream
+  const inflate = (b) => (HAS_DS ? pipe(b, new DecompressionStream('deflate')) : Promise.resolve(FNF.inflateJS(b, false)));
+  const deflate = (b) => (HAS_CS ? pipe(b, new CompressionStream('deflate')) : FNF.deflateBest(b, false, 6).then((z) => { if (!z) throw new Error('compressão indisponível neste navegador'); return z; })); // rápida (nativa): usada nas tentativas
   // libdeflate (nível 12) quando disponível: arquivo menor, mesmo conteúdo; senão, a compressão nativa. Usada só no resultado final.
   const deflateStrong = async (b) => (FNF.deflateBest && (await FNF.deflateBest(b, false))) || deflate(b);
-  const inflateRaw = (b) => pipe(b, new DecompressionStream('deflate-raw'));
-  const deflateRaw = async (b) => (FNF.deflateBest && (await FNF.deflateBest(b, true))) || pipe(b, new CompressionStream('deflate-raw'));
+  const inflateRaw = (b) => (HAS_DS ? pipe(b, new DecompressionStream('deflate-raw')) : Promise.resolve(FNF.inflateJS(b, true)));
+  const deflateRaw = async (b) => (FNF.deflateBest && (await FNF.deflateBest(b, true))) || (HAS_CS ? pipe(b, new CompressionStream('deflate-raw')) : (() => { throw new Error('compressão indisponível neste navegador'); })());
 
   let CRC_TABLE = null;
   function crc32(bytes, start, end) {
@@ -205,15 +207,28 @@
   }
 
   // Escolhe, por linha, o filtro de menor soma de |valor assinado| e devolve linhas filtradas.
-  function filterRows(data, stride, h, bpp) {
+  // strategy: undefined = soma mínima de |v| (padrão do libpng); 'entropy' = menor entropia da linha; 0..4 = filtro fixo
+  function filterRows(data, stride, h, bpp, strategy) {
     const out = new Uint8Array(h * (stride + 1));
     const cand = [0, 1, 2, 3, 4].map(() => new Uint8Array(stride));
+    const ent = strategy === 'entropy', hist = ent ? new Uint32Array(256) : null;
     for (let y = 0; y < h; y++) {
       const r = y * stride, p = r - stride;
       // linha toda transparente/zero (comum em atlas): filtro None sem testar os outros
       let allZero = true;
       for (let i = 0; i < stride; i++) if (data[r + i] !== 0) { allZero = false; break; }
       if (allZero) { out[y * (stride + 1)] = 0; continue; }
+      if (typeof strategy === 'number') { // filtro fixo
+        const t = strategy, o2 = y * (stride + 1); out[o2] = t;
+        for (let i = 0; i < stride; i++) {
+          const x = data[r + i], a = i >= bpp ? data[r + i - bpp] : 0, b = y ? data[p + i] : 0, cc = y && i >= bpp ? data[p + i - bpp] : 0;
+          let v;
+          if (t === 0) v = x; else if (t === 1) v = x - a; else if (t === 2) v = x - b; else if (t === 3) v = x - ((a + b) >> 1);
+          else { const pp = a + b - cc, pa = Math.abs(pp - a), pb = Math.abs(pp - b), pc = Math.abs(pp - cc); v = x - (pa <= pb && pa <= pc ? a : pb <= pc ? b : cc); }
+          out[o2 + 1 + i] = v & 255;
+        }
+        continue;
+      }
       let best = -1, bestScore = Infinity;
       for (let t = 0; t < 5; t++) {
         const c = cand[t];
@@ -235,7 +250,11 @@
           }
           v &= 255;
           c[i] = v;
-          s += v < 128 ? v : 256 - v;
+          if (!ent) s += v < 128 ? v : 256 - v;
+        }
+        if (ent) { // entropia de Shannon (em bits) da linha filtrada
+          hist.fill(0); for (let i = 0; i < stride; i++) hist[c[i]]++;
+          for (let k = 0; k < 256; k++) if (hist[k]) s += hist[k] * Math.log2(stride / hist[k]);
         }
         if (s < bestScore) { bestScore = s; best = t; }
         if (bestScore === 0) break;
@@ -411,6 +430,20 @@
     return out;
   }
 
+  /** No resultado final, testa várias estratégias de filtro e fica com a que comprime melhor (avaliação com libdeflate nível 9). */
+  async function pickFilter(data, stride, h, bpp, best) {
+    const base = filterRows(data, stride, h, bpp);
+    if (!best || !FNF.deflateBest || data.length < 4096) return base;
+    const cands = [base, filterRows(data, stride, h, bpp, 'entropy'), filterRows(data, stride, h, bpp, 4), filterRows(data, stride, h, bpp, 1)];
+    if (bpp === 1) cands.push(filterRows(data, stride, h, bpp, 0));
+    let pick = base, bestLen = Infinity;
+    for (const c of cands) {
+      const z = await FNF.deflateBest(c, false, data.length <= 24 * 1024 * 1024 ? 9 : 6);
+      if (z && z.length < bestLen) { bestLen = z.length; pick = c; }
+    }
+    return pick;
+  }
+
   /** opts: { mode:'auto'|'rgba'|'quantize', colors:256, dither:false }. Retorna { bytes, kind } */
   async function encodePNG(rgba, w, h, opts) {
     const o = opts || {};
@@ -443,12 +476,12 @@
         parts.push(chunk('tRNS', t));
       }
       const packed = packIndices(pal.indices, w, h, depth);
-      filtered = filterRows(packed, Math.ceil((w * depth) / 8), h, 1);
+      filtered = await pickFilter(packed, Math.ceil((w * depth) / 8), h, 1, !!o.best);
       kind = FNF.t('png.kind.pal',{n});
     } else {
       ihdr[8] = 8; ihdr[9] = 6;
       parts.push(chunk('IHDR', ihdr));
-      filtered = filterRows(rgba, w * 4, h, 4);
+      filtered = await pickFilter(rgba, w * 4, h, 4, !!o.best);
       kind = FNF.t('png.kind.rgba');
     }
     parts.push(chunk('IDAT', await (o.best ? deflateStrong : deflate)(filtered)), chunk('IEND', new Uint8Array(0)));
@@ -469,7 +502,23 @@
         p = end;
       }
       if (!idat.length) return bytes;
-      const raw = await inflate(concat(idat));
+      let raw = await inflate(concat(idat));
+      // sem entrelaçamento: refaz o filtro por linha com a melhor estratégia (o conteúdo da imagem não muda)
+      const ih = pre.find((c) => String.fromCharCode(c[4], c[5], c[6], c[7]) === 'IHDR');
+      if (ih) {
+        const w = new DataView(ih.buffer, ih.byteOffset + 8).getUint32(0), h = new DataView(ih.buffer, ih.byteOffset + 8).getUint32(4);
+        const depth = ih[16], ct = ih[17], il = ih[20], ch = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[ct];
+        if (!il && ch && depth >= 8) { // 8 bits ou mais por canal: linhas alinhadas em bytes
+          const bits = depth * ch, stride = Math.ceil((w * bits) / 8), bpp = Math.max(1, bits >> 3);
+          if (raw.length === h * (stride + 1)) {
+            const un = unfilter(raw, 0, w, h, bits);
+            raw = await pickFilter(un.rows, un.stride, h, bpp, true);
+          }
+        } else if (!il && ch && depth < 8 && ct === 3 && raw.length === h * (Math.ceil((w * depth) / 8) + 1)) {
+          const un = unfilter(raw, 0, w, h, depth);
+          raw = await pickFilter(un.rows, un.stride, h, 1, true);
+        }
+      }
       const z = await FNF.deflateBest(raw, false);
       const old = idat.reduce((n, c) => n + c.length, 0);
       if (!z || z.length >= old) return bytes;

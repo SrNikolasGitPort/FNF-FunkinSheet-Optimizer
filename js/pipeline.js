@@ -247,6 +247,7 @@
         if (f.x + f.w > img.width || f.y + f.h > img.height) { outside++; needW = Math.max(needW, f.x + f.w); needH = Math.max(needH, f.y + f.h); }
       }
       if (outside) {
+        if (needW > 32768 || needH > 32768 || needW * needH > 200e6) throw new Error(FNF.t('pl.err.huge', { w: needW, h: needH, iw: img.width, ih: img.height }));
         const data = new Uint8Array(needW * needH * 4);
         for (let y = 0; y < img.height; y++) data.set(img.data.subarray(y * img.width * 4, (y + 1) * img.width * 4), y * needW * 4);
         img.data = data; img.width = needW; img.height = needH;

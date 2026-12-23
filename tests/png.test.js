@@ -54,3 +54,18 @@ const assert = require('assert');
   }
   console.log('png.test: ' + n + ' arquivos decodificados OK');
 })().catch((e) => { console.error(e); process.exit(1); });
+
+// reserva JS pura do inflate: confere com o zlib do Node (dados variados + blocos stored/fixed/dynamic)
+(async () => {
+  const zlib = require('zlib'); const FNF2 = require('./load.js');
+  let seed = 3; const rnd = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  const inputs = [new Uint8Array(0), new Uint8Array(100000), new Uint8Array(70000).map(() => (rnd() * 256) | 0), new Uint8Array(200000).map((_, i) => ((i * 7) ^ (i >> 5)) & 0x3f), Buffer.from('abcabcabcabc'.repeat(5000))];
+  for (const inp of inputs) for (const lvl of [0, 1, 6, 9]) {
+    const z = zlib.deflateSync(Buffer.from(inp), { level: lvl }), r = zlib.deflateRawSync(Buffer.from(inp), { level: lvl, strategy: lvl === 1 ? zlib.constants.Z_FIXED : 0 });
+    assert.ok(Buffer.compare(Buffer.from(FNF2.inflateJS(new Uint8Array(z), false)), Buffer.from(inp)) === 0, 'inflateJS zlib nível ' + lvl);
+    assert.ok(Buffer.compare(Buffer.from(FNF2.inflateJS(new Uint8Array(r), true)), Buffer.from(inp)) === 0, 'inflateJS raw nível ' + lvl);
+  }
+  // dado corrompido deve lançar Error (não travar nem estourar memória)
+  for (let k = 0; k < 200; k++) { const z = new Uint8Array(zlib.deflateSync(Buffer.from(inputs[3]))); z[(rnd() * z.length) | 0] ^= 1 + ((rnd() * 255) | 0); try { FNF2.inflateJS(z, false); } catch (e) { assert.ok(e instanceof Error); } }
+  console.log('  ok inflate JS de reserva idêntico ao zlib (' + inputs.length * 4 + ' casos) e seguro com dados corrompidos');
+})();
